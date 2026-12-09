@@ -1,0 +1,196 @@
+# DART Platform 2.12.1 - Main Sub > Custom Code
+# Both grid origins are Base-frame corners. Offsets run along +X and +Y.
+
+def release():
+    set_digital_output(2, 0)
+    set_digital_output(1, 1)
+    wait(1.0)
+
+def grip():
+    set_digital_output(1, 0)
+    set_digital_output(2, 1)
+    wait(1.0)
+
+def at_z(pose, z):
+    return posx(pose[0], pose[1], z, pose[3], pose[4], pose[5])
+
+
+def move_linear(pose):
+    movel(pose, ref=DR_BASE)
+
+
+def grid_pose(origin, row, column):
+    # XY offsets from the taught corner, in base coordinates.
+    x, y, z, a, b, c = origin
+    return posx(x + row * 51.0, y + column * 51.0, z, a, b, c)
+
+
+def check_force(contact_force):
+    return check_force_condition(DR_AXIS_Z, min=contact_force, ref=DR_BASE)
+
+
+def check_pose(probe_min_z):
+    return check_position_condition(DR_AXIS_Z, max=probe_min_z, ref=DR_BASE)
+
+
+def measure_top(pose, transfer_z, probe_min_z, contact_force):
+    start_z = pose[2] + 5.0
+    if start_z <= probe_min_z:
+        return None
+    approach = at_z(pose, transfer_z)
+    move_linear(approach)
+    if check_force(contact_force):
+        tp_log('Probe stopped: force threshold reached at clearance Z')
+        return None
+
+    if not start_compliance():
+        return None
+
+    tp_log('Probe approach: start Z=' + str(start_z))
+    move_linear(at_z(pose, start_z))
+    if check_pose(probe_min_z):
+        contact_z = None
+    elif check_force(contact_force):
+        contact_z = get_current_posx(DR_BASE)[0][2]
+    else:
+        completed, contact = descend_with_force_monitor(pose, probe_min_z, contact_force)
+        contact_z = None
+        if completed and contact and not check_pose(probe_min_z):
+            contact_z = get_current_posx(DR_BASE)[0][2]
+
+    tp_log('Probe retract: contact Z=' + str(contact_z))
+    move_linear(approach)
+    if release_compliance_ctrl() < 0:
+        tp_log('Probe stopped: compliance release failed')
+        return None
+    return contact_z
+
+
+def start_compliance():
+    set_ref_coord(DR_BASE)
+    # Soften Base Z and finish the stiffness ramp before descending.
+    if task_compliance_ctrl([3000, 3000, 1500, 200, 200, 200], time=0.5) < 0:
+        tp_log('Compliance activation failed')
+        return False
+    wait(0.5)
+    return True
+
+
+def descend_with_force_monitor(pose, end_z, contact_force):
+    if amovel(at_z(pose, end_z), vel=20.0, acc=20.0, ref=DR_BASE) < 0:
+        tp_log('Descent did not start')
+        return False, False
+
+    contact = False
+    while check_motion() != 0:
+        if check_position_condition(DR_AXIS_Z, max=end_z, ref=DR_BASE):
+            break
+        if check_force(contact_force):
+            contact = True
+            break
+        wait(0.02)
+
+    if check_motion() != 0 and stop(DR_QSTOP) < 0:
+        tp_log('Descent stop command failed')
+        exit()
+    mwait(0)
+
+    return True, contact
+
+
+def place_block(target, transfer_z, place_z):
+    approach = at_z(target, transfer_z)
+    if movel(approach, ref=DR_BASE) < 0:
+        return False
+
+    # Use the taught release Z for approach when it is above the final Z.
+    entry_z = target[2]
+    if entry_z <= place_z:
+        entry_z = place_z + 5.0
+    entry_z = min(entry_z, transfer_z)
+
+    for attempt in range(4):
+        tp_log('Place attempt ' + str(attempt + 1) + ': approach Z=' + str(entry_z))
+        if movel(at_z(target, entry_z), ref=DR_BASE) < 0:
+            return False
+        if not start_compliance():
+            return False
+
+        reached = lower_to_release_height(target, place_z)
+        if reached:
+            release()
+
+        retracted = movel(approach, ref=DR_BASE) >= 0
+        if release_compliance_ctrl() < 0 or not retracted or reached is None:
+            return False
+        if reached:
+            return True
+
+    tp_log('Place stopped: release height not reached after 4 attempts; holding block')
+    return False
+
+
+def lower_to_release_height(target, place_z):
+    release_max_z = place_z + 5.0
+    if amovel(at_z(target, place_z), vel=5.0, acc=10.0, ref=DR_BASE) < 0:
+        return None
+
+    while check_motion() != 0:
+        if check_position_condition(DR_AXIS_Z, max=release_max_z, ref=DR_BASE):
+            if stop(DR_QSTOP) < 0:
+                tp_log('Place descent stop command failed')
+                exit()
+            break
+        wait(0.02)
+    mwait(0)
+    return check_position_condition(DR_AXIS_Z, max=release_max_z, ref=DR_BASE)
+
+
+def by_height(block):
+    return block[0]
+
+
+def run(pick_origin, release_origin, home_joints, probe_min_z, contact_force):
+    j1, j2, j3, j4, j5, j6 = home_joints
+    home = posj(j1, j2, j3, j4, j5, j6)
+    transfer_z = max(pick_origin[2], release_origin[2]) + 100.0
+
+    movej(home)
+    # Probe with the empty gripper closed.
+    grip()
+    measured = []
+    for row in range(3):
+        for column in range(3):
+            pose = grid_pose(pick_origin, row, column)
+            tp_log('Probe block: ' + str(row * 3 + column + 1))
+            top_z = measure_top(pose, transfer_z, probe_min_z, contact_force)
+            if top_z is None:
+                return
+            measured.append([top_z, pose, len(measured)])
+
+    release()
+    # Rank destinations by height while preserving the source traversal order.
+    ranked = measured[:]
+    ranked.sort(key=by_height)
+    destinations = [None] * len(measured)
+    for rank in range(len(ranked)):
+        destinations[ranked[rank][2]] = grid_pose(release_origin, rank // 3, rank % 3)
+
+    for top_z, source, source_index in measured:
+        target = destinations[source_index]
+        source_above = at_z(source, transfer_z)
+        pick_z = top_z - 20.0
+        move_linear(source_above)
+        tp_log('Pick descent: Z=' + str(pick_z))
+        move_linear(at_z(source, pick_z))
+        grip()
+        move_linear(source_above)
+        if not place_block(target, transfer_z, pick_z):
+            return
+
+    movej(home)
+
+
+# Set joint and linear velocity/acceleration earlier in the task.
+# Probe settings: minimum Base Z (mm), contact threshold (N).
+run(Global_pick_position, Global_release_position, System_home_position, 60.0, 15.0)
