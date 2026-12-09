@@ -1,0 +1,157 @@
+# DART Platform 2.12.1 - Main Sub > Custom Code
+# All gear poses and offsets use the Base coordinate system.
+
+def release():
+    set_digital_output(2, 0)
+    set_digital_output(1, 1)
+    wait(1.0)
+
+
+def grip():
+    set_digital_output(1, 0)
+    set_digital_output(2, 1)
+    wait(1.0)
+
+
+def at_z(pose, z):
+    return posx(pose[0], pose[1], z, pose[3], pose[4], pose[5])
+
+
+def move_linear(pose):
+    return movel(pose, ref=DR_BASE) >= 0
+
+
+def center_at_release_height(seat_z):
+    return check_position_condition(
+        DR_AXIS_Z, min=seat_z - 0.5, max=seat_z + 0.5, ref=DR_BASE)
+
+
+def lower_center_until_contact(target, contact_force):
+    seat_z = target[2]
+    if center_at_release_height(seat_z):
+        return True, False
+    if check_force_condition(DR_AXIS_Z, min=contact_force, ref=DR_BASE):
+        return False, True
+    if amovel(target, vel=5.0, acc=10.0, ref=DR_BASE) < 0:
+        tp_log('Center gear: descent did not start')
+        return False, False
+
+    contact = False
+    while check_motion() != 0:
+        seated = center_at_release_height(seat_z)
+        contact = check_force_condition(DR_AXIS_Z, min=contact_force, ref=DR_BASE)
+        if seated or contact:
+            if check_motion() != 0 and stop(DR_QSTOP) < 0:
+                tp_log('Center gear: descent stop command failed')
+                exit()
+            break
+        wait(0.02)
+    mwait(0)
+
+    seated = center_at_release_height(seat_z)
+    return seated, contact or check_force_condition(DR_AXIS_Z, min=contact_force, ref=DR_BASE)
+
+
+def press_and_align_center(seat_z):
+    release_max_z = seat_z + 0.5
+    if check_position_condition(DR_AXIS_Z, max=release_max_z, ref=DR_BASE):
+        return center_at_release_height(seat_z)
+
+    # Force control handles Base Z while the periodic motion rotates about it.
+    if set_desired_force([0, 0, -15.0, 0, 0, 0], dir=[0, 0, 1, 0, 0, 0],
+                         time=0.3, mod=DR_FC_MOD_ABS) < 0:
+        tp_log('Center gear: pressing force did not start')
+        return False
+
+    rotating = amove_periodic(amp=[0, 0, 0, 0, 0, 10.0], period=4.0,
+                              atime=1.0, repeat=5, ref=DR_BASE) >= 0
+    if rotating:
+        for poll in range(1200):
+            if check_position_condition(DR_AXIS_Z, max=release_max_z, ref=DR_BASE):
+                break
+            if check_motion() == 0:
+                break
+            wait(0.02)
+
+        if check_motion() != 0 and stop(DR_QSTOP) < 0:
+            release_force()
+            tp_log('Center gear: periodic stop command failed')
+            exit()
+        mwait(0)
+
+    if release_force() < 0:
+        tp_log('Center gear: pressing force could not be released')
+        exit()
+    return rotating and center_at_release_height(seat_z)
+
+
+def place_center_gear(target):
+    entry_z = 90.0
+    seat_z = target[2]
+    entry = at_z(target, entry_z)
+    if not move_linear(entry):
+        return False
+
+    set_ref_coord(DR_BASE)
+    if task_compliance_ctrl([3000, 3000, 1500, 200, 200, 200], time=0.5) < 0:
+        tp_log('Center gear: compliance did not start')
+        return False
+    wait(0.5)
+
+    seated, contact = lower_center_until_contact(target, 15.0)
+    if not seated and contact:
+        tp_log('Center gear: contact detected; pressing during periodic alignment')
+        seated = press_and_align_center(seat_z)
+    if seated:
+        release()
+    else:
+        tp_log('Center gear: insertion depth not reached; holding gear')
+
+    retracted = movel(entry, vel=5.0, acc=10.0, ref=DR_BASE) >= 0
+    compliance_off = release_compliance_ctrl() >= 0
+    return seated and retracted and compliance_off
+
+
+def transfer_gear(pick, center=False):
+    x, y, z, a, b, c = pick
+    target = posx(x, y - 300.0, 75.0, a, b, c)
+    pick_above = at_z(pick, z + 100.0)
+    transfer_z = max(z + 100.0, target[2] + 100.0)
+    if not move_linear(pick_above) or not move_linear(pick):
+        return False
+    grip()
+
+    if not move_linear(at_z(pick, transfer_z)):
+        return False
+    target_above = at_z(target, transfer_z)
+    if not move_linear(target_above):
+        return False
+
+    if center:
+        if not place_center_gear(target):
+            return False
+    else:
+        if not move_linear(target):
+            return False
+        release()
+
+    return move_linear(target_above)
+
+
+def run_gears(home_joints, pick_a, pick_b, pick_c, pick_center):
+    j1, j2, j3, j4, j5, j6 = home_joints
+    home = posj(j1, j2, j3, j4, j5, j6)
+    movej(home)
+    release()
+
+    for pick in (pick_a, pick_b, pick_c):
+        if not transfer_gear(pick):
+            tp_log('Gear transfer stopped')
+            return
+
+    if transfer_gear(pick_center, center=True):
+        movej(home)
+
+
+run_gears(System_home_position, Global_pick_position_a, Global_pick_position_b,
+          Global_pick_position_c, Global_pick_position)
