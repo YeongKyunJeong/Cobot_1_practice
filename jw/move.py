@@ -15,7 +15,7 @@ DR_init.__dsr__model = ROBOT_MODEL
 
 def main(args=None):
     rclpy.init(args=args)
-    node = rclpy.create_node("rokey_move", namespace=ROBOT_ID)
+    node = rclpy.create_node("simple_move", namespace=ROBOT_ID)
 
     DR_init.__dsr__node = node
 

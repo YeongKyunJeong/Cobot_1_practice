@@ -56,20 +56,18 @@ def main(args=None):
 
 
     def grip():
-        node.get_logger().info("set for digital output 1 0 for grip")
+        # DRL 과 동일: 닫기 = DO1 OFF, DO2 ON
+        node.get_logger().info("grip: DO1=OFF, DO2=ON")
         set_digital_output(1, OFF)
-        set_digital_output(2, OFF)
-        set_digital_output(1, ON)
-        set_digital_output(2, OFF)
+        set_digital_output(2, ON)
         #wait(1)
         time.sleep(1)
 
     def release():
-        node.get_logger().info("set for digital output 0 1 for release")
-        set_digital_output(1, OFF)
+        # DRL 과 동일: 열기 = DO2 OFF, DO1 ON
+        node.get_logger().info("release: DO1=ON, DO2=OFF")
         set_digital_output(2, OFF)
-        set_digital_output(1, OFF)
-        set_digital_output(2, ON)
+        set_digital_output(1, ON)
         wait(1)
      
     homej = posj([0, 0, 90, 0, 90, 0])
