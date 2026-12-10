@@ -2,13 +2,11 @@
 # Both grid origins are Base-frame corners. Offsets run along +X and +Y.
 
 def release():
-    set_digital_output(2, 0)
-    set_digital_output(1, 1)
+    set_digital_output([1,-1])
     wait(1.0)
 
 def grip():
-    set_digital_output(1, 0)
-    set_digital_output(2, 1)
+    set_digital_output([-1,1])
     wait(1.0)
 
 def at_z(pose, z):
