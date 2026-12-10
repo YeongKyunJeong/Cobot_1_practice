@@ -34,7 +34,7 @@ CENTER_ENTRY_Z = 90.0    # 중앙 기어 순응제어 시작 높이
 SEAT_TOL = 0.5           # 안착 판정 Z 허용 범위 (±mm)
 CONTACT_FORCE = 15.0     # 접촉 판정 힘 (N)
 PRESS_FORCE = 15.0       # 정렬 중 아래로 누르는 힘 (N)
-DROP_FORCE = 10.0        # 정렬 중 힘이 이 값 이하로 떨어지면 맞물림으로 판단 (N)
+DROP_FORCE = 7.0        # 정렬 중 힘이 이 값 이하로 떨어지면 맞물림으로 판단 (N)
 PRESS_TIMEOUT = 24.0     # 정렬 최대 시간 (s)
 POLL = 0.02              # 이동 중 조건 확인 간격 (s)
 

@@ -20,9 +20,9 @@ DR_init.__dsr__id = ROBOT_ID
 DR_init.__dsr__model = ROBOT_MODEL
 
 # ===== 티치 좌표: DART 의 Global 변수 값을 그대로 옮겨 적기 =====
-HOME_J = [0.0, 0.0, 90.0, 0.0, 90.0, 180.0]                      # System_home_position
-PICK_ORIGIN = [396.07, 53.59, 92.59, 59.08, -179.57, -121.76]     # Global_pick_position    시작 보드 그리드 모서리
-RELEASE_ORIGIN = [396.73, -145.69, 92.71, 106.66, -179.2, -72.84] # Global_release_position 도착 보드 그리드 모서리
+HOME_J = [0.0, 0.0, 90.0, 0.0, 90.0,0.0]                      # System_home_position
+PICK_ORIGIN = [396.73, -145.69, 92.71, 106.66, -179.2, -72.84]     # Global_pick_position    시작 보드 그리드 모서리
+RELEASE_ORIGIN = [396.07, 53.59, 92.59, 59.08, -179.57, -121.76] # Global_release_position 도착 보드 그리드 모서리
 
 # ===== 파라미터 =====
 GRID_PITCH = 51.0      # 블록 간격 (mm)
